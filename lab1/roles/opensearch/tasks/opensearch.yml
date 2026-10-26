@@ -1,0 +1,54 @@
+---
+- name: Install OpenSearch
+  ansible.builtin.apt:
+    name: "opensearch={{ opensearch_version }}"
+    state: present
+  environment:
+    DISABLE_INSTALL_DEMO_CONFIG: "true"
+    DISABLE_SECURITY_PLUGIN: "true"
+
+- name: Configure OpenSearch
+  ansible.builtin.template:
+    src: opensearch.yml.j2
+    dest: "{{ opensearch_config_path }}/opensearch.yml"
+    owner: root
+    group: opensearch
+    mode: "0660"
+  notify: Restart OpenSearch
+
+- name: Create JVM options directory
+  ansible.builtin.file:
+    path: "{{ opensearch_config_path }}/jvm.options.d"
+    state: directory
+    owner: root
+    group: opensearch
+    mode: "0755"
+
+- name: Configure OpenSearch JVM heap
+  ansible.builtin.template:
+    src: heap.options.j2
+    dest: "{{ opensearch_config_path }}/jvm.options.d/heap.options"
+    owner: root
+    group: opensearch
+    mode: "0644"
+  notify: Restart OpenSearch
+
+- name: Enable and start OpenSearch
+  ansible.builtin.systemd:
+    name: "{{ opensearch_service_name }}"
+    enabled: true
+    state: started
+
+- name: Apply pending OpenSearch configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for OpenSearch API
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ opensearch_http_port }}/"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: opensearch_api
+  retries: "{{ opensearch_api_retries }}"
+  delay: "{{ opensearch_api_delay }}"
+  until: opensearch_api.status == 200

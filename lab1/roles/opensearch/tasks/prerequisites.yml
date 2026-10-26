@@ -1,0 +1,59 @@
+---
+- name: Install required packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - apt-transport-https
+    state: present
+    update_cache: true
+
+- name: Create APT keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Download OpenSearch signing key
+  ansible.builtin.get_url:
+    url: "{{ opensearch_repository_key_url }}"
+    dest: /tmp/opensearch-release.pgp
+    mode: "0644"
+
+- name: Convert OpenSearch signing key to keyring format
+  ansible.builtin.command:
+    cmd: >-
+      gpg --dearmor --batch --yes
+      --output /etc/apt/keyrings/opensearch-release-keyring
+      /tmp/opensearch-release.pgp
+    creates: /etc/apt/keyrings/opensearch-release-keyring
+
+- name: Add OpenSearch APT repository
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [signed-by=/etc/apt/keyrings/opensearch-release-keyring]
+      {{ opensearch_repository_url }} stable main
+    filename: opensearch-3.x
+    state: present
+    update_cache: false
+
+- name: Add OpenSearch Dashboards APT repository
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [signed-by=/etc/apt/keyrings/opensearch-release-keyring]
+      {{ opensearch_dashboards_repository_url }} stable main
+    filename: opensearch-dashboards-3.x
+    state: present
+    update_cache: false
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Configure vm.max_map_count
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "{{ opensearch_max_map_count }}"
+    state: present
+    reload: true

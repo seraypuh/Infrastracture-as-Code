@@ -65,7 +65,6 @@ opensearch_http_port: 9200
 opensearch_discovery_type: single-node
 
 opensearch_heap_size: "1g"
-opensearch_max_map_count: 262144
 
 opensearch_dashboards_server_host: "127.0.0.1"
 opensearch_dashboards_server_port: 5601
@@ -97,6 +96,8 @@ opensearch_dashboards_config_path: /etc/opensearch-dashboards
 opensearch_repository_key_url: "https://artifacts.opensearch.org/publickeys/opensearch-release.pgp"
 opensearch_repository_url: "https://artifacts.opensearch.org/releases/bundle/opensearch/3.x/apt"
 opensearch_dashboards_repository_url: "https://artifacts.opensearch.org/releases/bundle/opensearch-dashboards/3.x/apt"
+
+opensearch_max_map_count: 262144
 ```
 
 ### handlers/
@@ -157,10 +158,26 @@ opensearch.hosts:
 
 Эта директория -- основное описание того, что Ansible должен сделать. В файле `main.yml` задачи расписываются в хронологическом порядке.
 
-#### `main.py`:
+#### UPD: файл с задачами был разбит на 4 файла
 
-1. Установка пакетов, необходимых для дальнейшей установки Opensearch:
+1. `main.yml` -- связывает все остальные файлы задач
+
 ```yaml
+---
+- name: Prepare system and repositories
+  ansible.builtin.import_tasks: prerequisites.yml
+
+- name: Install and configure OpenSearch
+  ansible.builtin.import_tasks: opensearch.yml
+
+- name: Install and configure OpenSearch Dashboards
+  ansible.builtin.import_tasks: dashboards.yml
+```
+
+2. `prerequisites.yml` -- выполняет подготовку сервера
+
+```yaml
+---
 - name: Install required packages
   ansible.builtin.apt:
     name:
@@ -170,28 +187,19 @@ opensearch.hosts:
       - apt-transport-https
     state: present
     update_cache: true
-```
 
-2. Создание каталога `/etc/apt/keyrings`, в котором будут храниться ключи для проверки пакетов:
-```yaml
 - name: Create APT keyrings directory
   ansible.builtin.file:
     path: /etc/apt/keyrings
     state: directory
     mode: "0755"
-```
 
-3. Загрузка открытого ключа для подписи пакета Opensearch:
-```yaml
 - name: Download OpenSearch signing key
   ansible.builtin.get_url:
     url: "{{ opensearch_repository_key_url }}"
     dest: /tmp/opensearch-release.pgp
     mode: "0644"
-```
 
-4. Преобразование ключа в формат для apt:
-```yaml
 - name: Convert OpenSearch signing key to keyring format
   ansible.builtin.command:
     cmd: >-
@@ -199,10 +207,7 @@ opensearch.hosts:
       --output /etc/apt/keyrings/opensearch-release-keyring
       /tmp/opensearch-release.pgp
     creates: /etc/apt/keyrings/opensearch-release-keyring
-```
 
-5. Добавление репозитория Opensearch в список источников apt:
-```yaml
 - name: Add OpenSearch APT repository
   ansible.builtin.apt_repository:
     repo: >-
@@ -211,10 +216,7 @@ opensearch.hosts:
     filename: opensearch-3.x
     state: present
     update_cache: false
-```
 
-6. Подключение репозитория Opensearch Dashboards:
-```yaml
 - name: Add OpenSearch Dashboards APT repository
   ansible.builtin.apt_repository:
     repo: >-
@@ -223,17 +225,11 @@ opensearch.hosts:
     filename: opensearch-dashboards-3.x
     state: present
     update_cache: false
-```
 
-7. Обновление списка доступных пакетов из подключённых репозиториев:
-```yaml
 - name: Update APT package cache
   ansible.builtin.apt:
     update_cache: true
-```
 
-8. Настройка системного параметра `vm.max_map_count`, необходимого для корректной работы OpenSearch:
-```yaml
 - name: Configure vm.max_map_count
   ansible.posix.sysctl:
     name: vm.max_map_count
@@ -242,8 +238,10 @@ opensearch.hosts:
     reload: true
 ```
 
-9. Установка OpenSearch заданной версии с отключением демонстрационной конфигурации и плагина безопасности:
+3. `opensearch.yml` -- устанавливает opensearch
+
 ```yaml
+---
 - name: Install OpenSearch
   ansible.builtin.apt:
     name: "opensearch={{ opensearch_version }}"
@@ -251,18 +249,7 @@ opensearch.hosts:
   environment:
     DISABLE_INSTALL_DEMO_CONFIG: "true"
     DISABLE_SECURITY_PLUGIN: "true"
-```
 
-10. Установка OpenSearch Dashboards заданной версии:
-```yaml
-- name: Install OpenSearch Dashboards
-  ansible.builtin.apt:
-    name: "opensearch-dashboards={{ opensearch_dashboards_version }}"
-    state: present
-```
-
-11. Создание конфигурационного файла OpenSearch на основе шаблона Jinja2:
-```yaml
 - name: Configure OpenSearch
   ansible.builtin.template:
     src: opensearch.yml.j2
@@ -271,10 +258,7 @@ opensearch.hosts:
     group: opensearch
     mode: "0660"
   notify: Restart OpenSearch
-```
 
-12. Создание каталога `jvm.options.d` для хранения дополнительных параметров виртуальной машины Java:
-```yaml
 - name: Create JVM options directory
   ansible.builtin.file:
     path: "{{ opensearch_config_path }}/jvm.options.d"
@@ -282,49 +266,25 @@ opensearch.hosts:
     owner: root
     group: opensearch
     mode: "0755"
-```
 
-13. Создание файла с настройками JVM на основе шаблона `jvm.options.j2`:
-```yaml
 - name: Configure OpenSearch JVM heap
   ansible.builtin.template:
-    src: jvm.options.j2
+    src: heap.options.j2
     dest: "{{ opensearch_config_path }}/jvm.options.d/heap.options"
     owner: root
     group: opensearch
     mode: "0644"
   notify: Restart OpenSearch
-```
 
-14. Создание конфигурационного файла OpenSearch Dashboards на основе шаблона Jinja2:
-```yaml
-- name: Configure OpenSearch Dashboards
-  ansible.builtin.template:
-    src: opensearch_dashboards.yml.j2
-    dest: "{{ opensearch_dashboards_config_path }}/opensearch_dashboards.yml"
-    owner: root
-    group: opensearch-dashboards
-    mode: "0660"
-  notify: Restart OpenSearch Dashboards
-```
-
-15. Включение OpenSearch в автозапуск и запуск службы:
-```yaml
 - name: Enable and start OpenSearch
   ansible.builtin.systemd:
     name: "{{ opensearch_service_name }}"
     enabled: true
     state: started
-```
 
-16. Немедленное выполнение обработчиков, вызванных изменениями конфигурационных файлов:
-```yaml
 - name: Apply pending OpenSearch configuration changes
   ansible.builtin.meta: flush_handlers
-```
 
-17. Проверка доступности API OpenSearch. Ansible повторяет запросы, пока сервер не вернёт HTTP-код `200` или не закончатся попытки:
-```yaml
 - name: Wait for OpenSearch API
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ opensearch_http_port }}/"
@@ -337,14 +297,31 @@ opensearch.hosts:
   until: opensearch_api.status == 200
 ```
 
-18. Включение OpenSearch Dashboards в автозапуск и запуск службы:
+4. `dashboards.yml` -- устанавливает opensearch dashboards
+
 ```yaml
+---
+- name: Install OpenSearch Dashboards
+  ansible.builtin.apt:
+    name: "opensearch-dashboards={{ opensearch_dashboards_version }}"
+    state: present
+
+- name: Configure OpenSearch Dashboards
+  ansible.builtin.template:
+    src: opensearch_dashboards.yml.j2
+    dest: "{{ opensearch_dashboards_config_path }}/opensearch_dashboards.yml"
+    owner: root
+    group: opensearch-dashboards
+    mode: "0660"
+  notify: Restart OpenSearch Dashboards
+
 - name: Enable and start OpenSearch Dashboards
   ansible.builtin.systemd:
     name: "{{ opensearch_dashboards_service_name }}"
     enabled: true
     state: started
 ```
+
 
 После написания роли её можно запустить при помощи плейбука:
 ```bash

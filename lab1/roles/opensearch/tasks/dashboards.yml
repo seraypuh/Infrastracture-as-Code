@@ -1,0 +1,20 @@
+---
+- name: Install OpenSearch Dashboards
+  ansible.builtin.apt:
+    name: "opensearch-dashboards={{ opensearch_dashboards_version }}"
+    state: present
+
+- name: Configure OpenSearch Dashboards
+  ansible.builtin.template:
+    src: opensearch_dashboards.yml.j2
+    dest: "{{ opensearch_dashboards_config_path }}/opensearch_dashboards.yml"
+    owner: root
+    group: opensearch-dashboards
+    mode: "0660"
+  notify: Restart OpenSearch Dashboards
+
+- name: Enable and start OpenSearch Dashboards
+  ansible.builtin.systemd:
+    name: "{{ opensearch_dashboards_service_name }}"
+    enabled: true
+    state: started
