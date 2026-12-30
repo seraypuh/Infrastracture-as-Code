@@ -1,0 +1,12 @@
+---
+# Скопируйте этот файл в vault.yml, подставьте реальные пароли и зашифруйте:
+#   ansible-vault encrypt group_vars/all/vault.yml
+# Запуск плейбука:
+#   ansible-playbook playbook.yml --ask-vault-pass
+#   или
+#   ansible-playbook playbook.yml --vault-password-file .vault_pass
+
+opensearch_admin_password: "CHANGE_ME_AdminPass123!"
+opensearch_writer_password: "CHANGE_ME_WriterPass123!"
+opensearch_reader_password: "CHANGE_ME_ReaderPass123!"
+opensearch_cluster_admin_password: "CHANGE_ME_ClusterAdminPass123!"

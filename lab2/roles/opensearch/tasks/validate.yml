@@ -1,0 +1,13 @@
+---
+- name: Validate required secret variables are provided
+  ansible.builtin.assert:
+    that:
+      - opensearch_admin_password is defined and (opensearch_admin_password | string | length > 0)
+      - opensearch_writer_password is defined and (opensearch_writer_password | string | length > 0)
+      - opensearch_reader_password is defined and (opensearch_reader_password | string | length > 0)
+      - opensearch_cluster_admin_password is defined and (opensearch_cluster_admin_password | string | length > 0)
+    fail_msg: >-
+      One or more required OpenSearch passwords are missing.
+      Provide them via Ansible Vault (group_vars/all/vault.yml) or extra-vars (-e).
+    quiet: true
+  no_log: true

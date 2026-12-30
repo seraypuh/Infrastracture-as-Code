@@ -1,0 +1,113 @@
+---
+- name: Create OpenSearch certificates directory
+  ansible.builtin.file:
+    path: "{{ opensearch_certs_path }}"
+    state: directory
+    owner: opensearch
+    group: opensearch
+    mode: "0700"
+
+- name: Generate Root CA private key
+  ansible.builtin.command:
+    cmd: >-
+      openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
+      -out {{ opensearch_certs_path }}/root-ca.key
+    creates: "{{ opensearch_certs_path }}/root-ca.key"
+
+- name: Generate Root CA certificate
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -new -x509 -sha256
+      -key {{ opensearch_certs_path }}/root-ca.key
+      -subj "/C=RU/ST=State/L=City/O=Company/OU=IT/CN=root-ca"
+      -out {{ opensearch_certs_path }}/root-ca.pem
+      -days 730
+    creates: "{{ opensearch_certs_path }}/root-ca.pem"
+
+- name: Write OpenSearch node SAN extension file
+  ansible.builtin.copy:
+    dest: "{{ opensearch_certs_path }}/node.ext"
+    content: |
+      subjectAltName=DNS:localhost,IP:127.0.0.1
+    owner: opensearch
+    group: opensearch
+    mode: "0600"
+
+- name: Generate OpenSearch node private key (PKCS#8)
+  ansible.builtin.command:
+    cmd: >-
+      openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
+      -out {{ opensearch_certs_path }}/opensearch.key
+    creates: "{{ opensearch_certs_path }}/opensearch.key"
+
+- name: Generate OpenSearch node CSR
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -new
+      -key {{ opensearch_certs_path }}/opensearch.key
+      -subj "/C=RU/ST=State/L=City/O=Company/OU=IT/CN=opensearch-node"
+      -out {{ opensearch_certs_path }}/opensearch.csr
+    creates: "{{ opensearch_certs_path }}/opensearch.csr"
+
+- name: Sign OpenSearch node certificate with Root CA
+  ansible.builtin.command:
+    cmd: >-
+      openssl x509 -req
+      -in {{ opensearch_certs_path }}/opensearch.csr
+      -CA {{ opensearch_certs_path }}/root-ca.pem
+      -CAkey {{ opensearch_certs_path }}/root-ca.key
+      -CAcreateserial
+      -out {{ opensearch_certs_path }}/opensearch.pem
+      -days 730 -sha256
+      -extfile {{ opensearch_certs_path }}/node.ext
+    creates: "{{ opensearch_certs_path }}/opensearch.pem"
+
+- name: Generate admin private key (PKCS#8)
+  ansible.builtin.command:
+    cmd: >-
+      openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
+      -out {{ opensearch_certs_path }}/admin.key
+    creates: "{{ opensearch_certs_path }}/admin.key"
+
+- name: Generate admin CSR
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -new
+      -key {{ opensearch_certs_path }}/admin.key
+      -subj "/C=RU/ST=State/L=City/O=Company/OU=IT/CN=admin"
+      -out {{ opensearch_certs_path }}/admin.csr
+    creates: "{{ opensearch_certs_path }}/admin.csr"
+
+- name: Sign admin certificate with Root CA
+  ansible.builtin.command:
+    cmd: >-
+      openssl x509 -req
+      -in {{ opensearch_certs_path }}/admin.csr
+      -CA {{ opensearch_certs_path }}/root-ca.pem
+      -CAkey {{ opensearch_certs_path }}/root-ca.key
+      -CAcreateserial
+      -out {{ opensearch_certs_path }}/admin.pem
+      -days 730 -sha256
+    creates: "{{ opensearch_certs_path }}/admin.pem"
+
+- name: Set permissions on TLS keys
+  ansible.builtin.file:
+    path: "{{ opensearch_certs_path }}/{{ item }}"
+    owner: opensearch
+    group: opensearch
+    mode: "0600"
+  loop:
+    - root-ca.key
+    - opensearch.key
+    - admin.key
+
+- name: Set permissions on TLS certificates
+  ansible.builtin.file:
+    path: "{{ opensearch_certs_path }}/{{ item }}"
+    owner: opensearch
+    group: opensearch
+    mode: "0644"
+  loop:
+    - root-ca.pem
+    - opensearch.pem
+    - admin.pem

@@ -1,0 +1,41 @@
+---
+- name: Check if index template for logs data stream exists
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ opensearch_http_port }}/_index_template/{{ opensearch_logs_template_name }}"
+    method: GET
+    validate_certs: false
+    force_basic_auth: true
+    url_username: "{{ opensearch_admin_username }}"
+    url_password: "{{ opensearch_admin_password }}"
+    status_code: [200, 404]
+  register: logs_template_check
+  changed_when: false
+  no_log: true
+
+- name: Create index template for logs data stream
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ opensearch_http_port }}/_index_template/{{ opensearch_logs_template_name }}"
+    method: PUT
+    validate_certs: false
+    force_basic_auth: true
+    url_username: "{{ opensearch_admin_username }}"
+    url_password: "{{ opensearch_admin_password }}"
+    headers:
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      index_patterns:
+        - "{{ opensearch_logs_data_stream_name }}"
+      data_stream: {}
+      priority: 500
+      template:
+        settings:
+          number_of_shards: "{{ opensearch_logs_index_shards }}"
+          number_of_replicas: "{{ opensearch_logs_index_replicas }}"
+        mappings:
+          properties:
+            "@timestamp":
+              type: "date"
+    status_code: [200]
+  changed_when: logs_template_check.status == 404
+  no_log: true

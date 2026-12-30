@@ -1,0 +1,146 @@
+---
+- name: Install OpenSearch
+  ansible.builtin.apt:
+    name: "opensearch={{ opensearch_version }}"
+    state: present
+  environment:
+    DISABLE_INSTALL_DEMO_CONFIG: "true"
+
+- name: Generate TLS certificates for OpenSearch
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Check if admin password hash is already generated
+  ansible.builtin.stat:
+    path: "{{ opensearch_certs_path }}/.admin_hash"
+  register: admin_hash_file
+
+- name: Generate bcrypt hash for OpenSearch admin password
+  ansible.builtin.command:
+    cmd: >-
+      /usr/share/opensearch/plugins/opensearch-security/tools/hash.sh
+      -env OPENSEARCH_ADMIN_PASS
+  environment:
+    OPENSEARCH_JAVA_HOME: /usr/share/opensearch/jdk
+    OPENSEARCH_ADMIN_PASS: "{{ opensearch_admin_password }}"
+  register: admin_hash_cmd
+  no_log: true
+  when: not admin_hash_file.stat.exists
+
+- name: Save admin password hash for idempotency
+  ansible.builtin.copy:
+    dest: "{{ opensearch_certs_path }}/.admin_hash"
+    content: "{{ admin_hash_cmd.stdout_lines | last }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: not admin_hash_file.stat.exists
+
+- name: Read saved admin password hash
+  ansible.builtin.slurp:
+    src: "{{ opensearch_certs_path }}/.admin_hash"
+  register: admin_hash_slurp
+  no_log: true
+
+- name: Set admin password hash fact
+  ansible.builtin.set_fact:
+    opensearch_admin_password_hash: "{{ admin_hash_slurp.content | b64decode | trim }}"
+  no_log: true
+
+- name: Configure initial internal_users.yml
+  ansible.builtin.template:
+    src: internal_users.yml.j2
+    dest: "{{ opensearch_security_config_path }}/internal_users.yml"
+    owner: opensearch
+    group: opensearch
+    mode: "0600"
+  notify: Restart OpenSearch
+
+- name: Configure OpenSearch
+  ansible.builtin.template:
+    src: opensearch.yml.j2
+    dest: "{{ opensearch_config_path }}/opensearch.yml"
+    owner: root
+    group: opensearch
+    mode: "0660"
+  notify: Restart OpenSearch
+
+- name: Create JVM options directory
+  ansible.builtin.file:
+    path: "{{ opensearch_config_path }}/jvm.options.d"
+    state: directory
+    owner: root
+    group: opensearch
+    mode: "0755"
+
+- name: Configure OpenSearch JVM heap
+  ansible.builtin.template:
+    src: heap.options.j2
+    dest: "{{ opensearch_config_path }}/jvm.options.d/heap.options"
+    owner: root
+    group: opensearch
+    mode: "0644"
+  notify: Restart OpenSearch
+
+- name: Create OpenSearch systemd override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/opensearch.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure OpenSearch systemd override
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/opensearch.service.d/override.conf
+    content: |
+      [Service]
+      Type=simple
+      TimeoutStartSec=300
+    owner: root
+    group: root
+    mode: "0644"
+  register: opensearch_systemd_override
+
+- name: Enable and start OpenSearch
+  ansible.builtin.systemd:
+    name: "{{ opensearch_service_name }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ opensearch_systemd_override.changed }}"
+
+- name: Apply pending OpenSearch configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for OpenSearch API with diagnostics on failure
+  block:
+    - name: Wait for OpenSearch API
+      ansible.builtin.uri:
+        url: "https://127.0.0.1:{{ opensearch_http_port }}/"
+        method: GET
+        return_content: true
+        status_code: 200
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_admin_username }}"
+        url_password: "{{ opensearch_admin_password }}"
+      register: opensearch_api
+      retries: "{{ opensearch_api_retries }}"
+      delay: "{{ opensearch_api_delay }}"
+      until: opensearch_api.status == 200
+      no_log: true
+  rescue:
+    - name: Collect OpenSearch journal logs on startup failure
+      ansible.builtin.command:
+        cmd: journalctl -u opensearch.service -n 80 --no-pager
+      register: opensearch_journal
+      changed_when: false
+      failed_when: false
+
+    - name: Display OpenSearch journal logs
+      ansible.builtin.debug:
+        var: opensearch_journal.stdout_lines
+
+    - name: Fail after OpenSearch API wait timeout
+      ansible.builtin.fail:
+        msg: "OpenSearch API did not become ready in time. See journal logs above."

@@ -1,0 +1,16 @@
+opensearch_service_name: opensearch
+opensearch_dashboards_service_name: opensearch-dashboards
+
+opensearch_config_path: /etc/opensearch
+opensearch_dashboards_config_path: /etc/opensearch-dashboards
+
+opensearch_repository_key_url: "https://artifacts.opensearch.org/publickeys/opensearch-release.pgp"
+opensearch_repository_url: "https://artifacts.opensearch.org/releases/bundle/opensearch/3.x/apt"
+opensearch_dashboards_repository_url: "https://artifacts.opensearch.org/releases/bundle/opensearch-dashboards/3.x/apt"
+
+opensearch_max_map_count: 262144
+
+opensearch_certs_path: "{{ opensearch_config_path }}/certs"
+opensearch_security_config_path: "{{ opensearch_config_path }}/opensearch-security"
+opensearch_admin_dn: "CN=admin,OU=IT,O=Company,L=City,ST=State,C=RU"
+opensearch_node_dn: "CN=opensearch-node,OU=IT,O=Company,L=City,ST=State,C=RU"

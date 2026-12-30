@@ -1,0 +1,63 @@
+---
+- name: Create internal users via Security REST API
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ opensearch_http_port }}/_plugins/_security/api/internalusers/{{ item.username }}"
+    method: PUT
+    validate_certs: false
+    force_basic_auth: true
+    url_username: "{{ opensearch_admin_username }}"
+    url_password: "{{ opensearch_admin_password }}"
+    headers:
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      password: "{{ item.password }}"
+      backend_roles: "{{ item.backend_roles | default([]) }}"
+      attributes: "{{ item.attributes | default({}) }}"
+    status_code: [200, 201]
+  register: security_users_result
+  changed_when: security_users_result.status == 201
+  loop: "{{ opensearch_security_users }}"
+  no_log: true
+
+- name: Create custom roles via Security REST API
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ opensearch_http_port }}/_plugins/_security/api/roles/{{ item.name }}"
+    method: PUT
+    validate_certs: false
+    force_basic_auth: true
+    url_username: "{{ opensearch_admin_username }}"
+    url_password: "{{ opensearch_admin_password }}"
+    headers:
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      cluster_permissions: "{{ item.cluster_permissions | default([]) }}"
+      index_permissions: "{{ item.index_permissions | default([]) }}"
+      tenant_permissions: "{{ item.tenant_permissions | default([]) }}"
+    status_code: [200, 201]
+  register: security_roles_result
+  changed_when: security_roles_result.status == 201
+  loop: "{{ opensearch_security_roles }}"
+  no_log: true
+
+- name: Map users to roles via Security REST API
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ opensearch_http_port }}/_plugins/_security/api/rolesmapping/{{ item.role }}"
+    method: PUT
+    validate_certs: false
+    force_basic_auth: true
+    url_username: "{{ opensearch_admin_username }}"
+    url_password: "{{ opensearch_admin_password }}"
+    headers:
+      Content-Type: "application/json"
+    body_format: json
+    body:
+      users: "{{ item.users | default([]) }}"
+      backend_roles: "{{ item.backend_roles | default([]) }}"
+      hosts: "{{ item.hosts | default([]) }}"
+    status_code: [200, 201]
+  register: security_rolesmapping_result
+  changed_when: security_rolesmapping_result.status == 201
+  loop: "{{ opensearch_security_rolesmapping }}"
+  no_log: true

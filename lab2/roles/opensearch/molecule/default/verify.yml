@@ -1,0 +1,317 @@
+---
+- name: Verify OpenSearch installation and RBAC
+  hosts: all
+  become: true
+  vars:
+    opensearch_url: "https://127.0.0.1:{{ opensearch_http_port | default(9200) }}"
+    opensearch_expected_version: "{{ opensearch_version | default('3.8.0') }}"
+    opensearch_admin_username: "admin"
+    opensearch_admin_password: "{{ lookup('env', 'OPENSEARCH_ADMIN_PASSWORD') }}"
+    opensearch_writer_username: "logs_writer"
+    opensearch_writer_password: "{{ lookup('env', 'OPENSEARCH_WRITER_PASSWORD') }}"
+    opensearch_reader_username: "logs_reader"
+    opensearch_reader_password: "{{ lookup('env', 'OPENSEARCH_READER_PASSWORD') }}"
+    opensearch_cluster_admin_username: "cluster_admin"
+    opensearch_cluster_admin_password: "{{ lookup('env', 'OPENSEARCH_CLUSTER_ADMIN_PASSWORD') }}"
+    test_log_message: "molecule-verify-log-entry"
+
+  tasks:
+    # =========================================================================
+    # Тестовый сценарий 0: Проверка корректности работы OpenSearch и Dashboards
+    # =========================================================================
+    - name: "[Scenario 0] Gather systemd service facts"
+      ansible.builtin.service_facts:
+
+    - name: "[Scenario 0] Verify opensearch and opensearch-dashboards services are running and enabled"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['opensearch.service'].state == 'running'
+          - ansible_facts.services['opensearch.service'].status == 'enabled'
+          - ansible_facts.services['opensearch-dashboards.service'].state == 'running'
+          - ansible_facts.services['opensearch-dashboards.service'].status == 'enabled'
+        fail_msg: "OpenSearch or OpenSearch Dashboards service is not running/enabled"
+
+    - name: "[Scenario 0] Verify unauthenticated request is rejected (Security plugin active)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/"
+        method: GET
+        validate_certs: false
+        status_code: 401
+
+    - name: "[Scenario 0] Check cluster health via admin"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_cluster/health"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_admin_username }}"
+        url_password: "{{ opensearch_admin_password }}"
+        return_content: true
+        status_code: 200
+      register: scenario0_health
+      no_log: true
+
+    - name: "[Scenario 0] Assert cluster health is green/yellow and single node is active"
+      ansible.builtin.assert:
+        that:
+          - scenario0_health.json.status in ['green', 'yellow']
+          - scenario0_health.json.number_of_nodes == 1
+        fail_msg: "Unexpected cluster health: {{ scenario0_health.json }}"
+
+    - name: "[Scenario 0] Verify logs data stream index template exists"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_index_template/logs-data-stream-template"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_admin_username }}"
+        url_password: "{{ opensearch_admin_password }}"
+        return_content: true
+        status_code: 200
+      register: scenario0_template
+      no_log: true
+
+    - name: "[Scenario 0] Assert index template configures data_stream for logs"
+      ansible.builtin.assert:
+        that:
+          - "'logs' in scenario0_template.json.index_templates[0].index_template.index_patterns"
+          - scenario0_template.json.index_templates[0].index_template.data_stream is defined
+        fail_msg: "Index template for logs data stream is misconfigured"
+
+    - name: "[Scenario 0] Verify OpenSearch Dashboards HTTP endpoint responds"
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ opensearch_dashboards_server_port | default(5601) }}/api/status"
+        method: GET
+        status_code: [200, 302, 401]
+      register: scenario0_dashboards
+      retries: 10
+      delay: 3
+      until: scenario0_dashboards.status in [200, 302, 401]
+
+    # =========================================================================
+    # Тестовый сценарий 1: Пользователь с ролью записи (logs_writer)
+    # =========================================================================
+    - name: "[Scenario 1] Write document to data stream logs as writer"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/logs/_doc?refresh=wait_for"
+        method: POST
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_writer_username }}"
+        url_password: "{{ opensearch_writer_password }}"
+        headers:
+          Content-Type: "application/json"
+        body_format: json
+        body:
+          "@timestamp": "2026-12-30T12:00:00Z"
+          message: "{{ test_log_message }}"
+          level: "INFO"
+        return_content: true
+        status_code: 201
+      register: scenario1_write
+      no_log: true
+
+    - name: "[Scenario 1] Assert document was created in logs data stream"
+      ansible.builtin.assert:
+        that:
+          - scenario1_write.json.result == "created"
+          - scenario1_write.json._index is match("^\\.ds-logs-")
+        fail_msg: "Document was not written to logs data stream properly"
+
+    - name: "[Scenario 1] Attempt search in logs as writer (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/logs/_search"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_writer_username }}"
+        url_password: "{{ opensearch_writer_password }}"
+        status_code: 403
+      no_log: true
+
+    - name: "[Scenario 1] Attempt cluster health check as writer (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_cluster/health"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_writer_username }}"
+        url_password: "{{ opensearch_writer_password }}"
+        status_code: 403
+      no_log: true
+
+    # =========================================================================
+    # Тестовый сценарий 2: Пользователь с ролью чтения (logs_reader)
+    # =========================================================================
+    - name: "[Scenario 2] Search in logs* as reader"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/logs*/_search"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_reader_username }}"
+        url_password: "{{ opensearch_reader_password }}"
+        return_content: true
+        status_code: 200
+      register: scenario2_search
+      no_log: true
+
+    - name: "[Scenario 2] Assert document written in Scenario 1 is returned"
+      ansible.builtin.assert:
+        that:
+          - scenario2_search.json.hits.total.value >= 1
+          - >-
+            (scenario2_search.json.hits.hits
+            | selectattr('_source.message', 'defined')
+            | selectattr('_source.message', 'equalto', test_log_message)
+            | list | length) >= 1
+        fail_msg: "Expected document from Scenario 1 was not found in logs*"
+
+    - name: "[Scenario 2] Attempt to write document to logs as reader (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/logs/_doc"
+        method: POST
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_reader_username }}"
+        url_password: "{{ opensearch_reader_password }}"
+        headers:
+          Content-Type: "application/json"
+        body_format: json
+        body:
+          "@timestamp": "2026-12-30T12:05:00Z"
+          message: "unauthorized-write"
+        status_code: 403
+      no_log: true
+
+    - name: "[Scenario 2] Attempt to delete logs data stream as reader (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_data_stream/logs"
+        method: DELETE
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_reader_username }}"
+        url_password: "{{ opensearch_reader_password }}"
+        status_code: 403
+      no_log: true
+
+    - name: "[Scenario 2] Create non-logs test index as admin for negative read test"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/other-index/_doc/1?refresh=wait_for"
+        method: PUT
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_admin_username }}"
+        url_password: "{{ opensearch_admin_password }}"
+        headers:
+          Content-Type: "application/json"
+        body_format: json
+        body:
+          secret: "not-in-logs"
+        status_code: [200, 201]
+      no_log: true
+
+    - name: "[Scenario 2] Attempt to read index outside logs* as reader (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/other-index/_search"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_reader_username }}"
+        url_password: "{{ opensearch_reader_password }}"
+        status_code: 403
+      no_log: true
+
+    # =========================================================================
+    # Тестовый сценарий 3: Администратор кластера (cluster_admin)
+    # =========================================================================
+    - name: "[Scenario 3] Get cluster settings as cluster_admin"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_cluster/settings"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_cluster_admin_username }}"
+        url_password: "{{ opensearch_cluster_admin_password }}"
+        return_content: true
+        status_code: 200
+      register: scenario3_settings
+      no_log: true
+
+    - name: "[Scenario 3] Update transient cluster setting as cluster_admin"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_cluster/settings"
+        method: PUT
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_cluster_admin_username }}"
+        url_password: "{{ opensearch_cluster_admin_password }}"
+        headers:
+          Content-Type: "application/json"
+        body_format: json
+        body:
+          transient:
+            cluster.max_shards_per_node: 1000
+        status_code: 200
+      no_log: true
+
+    - name: "[Scenario 3] Get cluster health as cluster_admin"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/_cluster/health"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_cluster_admin_username }}"
+        url_password: "{{ opensearch_cluster_admin_password }}"
+        return_content: true
+        status_code: 200
+      register: scenario3_health
+      no_log: true
+
+    - name: "[Scenario 3] Check OpenSearch version as cluster_admin"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_cluster_admin_username }}"
+        url_password: "{{ opensearch_cluster_admin_password }}"
+        return_content: true
+        status_code: 200
+      register: scenario3_info
+      no_log: true
+
+    - name: "[Scenario 3] Assert OpenSearch version matches expected"
+      ansible.builtin.assert:
+        that:
+          - scenario3_info.json.version.number == opensearch_expected_version
+          - scenario3_health.json.status in ['green', 'yellow']
+        fail_msg: "Unexpected version ({{ scenario3_info.json.version.number }}) or health"
+
+    - name: "[Scenario 3] Attempt to read logs* as cluster_admin (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/logs*/_search"
+        method: GET
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_cluster_admin_username }}"
+        url_password: "{{ opensearch_cluster_admin_password }}"
+        status_code: 403
+      no_log: true
+
+    - name: "[Scenario 3] Attempt to write to logs as cluster_admin (must be forbidden)"
+      ansible.builtin.uri:
+        url: "{{ opensearch_url }}/logs/_doc"
+        method: POST
+        validate_certs: false
+        force_basic_auth: true
+        url_username: "{{ opensearch_cluster_admin_username }}"
+        url_password: "{{ opensearch_cluster_admin_password }}"
+        headers:
+          Content-Type: "application/json"
+        body_format: json
+        body:
+          "@timestamp": "2026-12-30T12:10:00Z"
+          message: "unauthorized-admin-write"
+        status_code: 403
+      no_log: true
