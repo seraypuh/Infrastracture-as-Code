@@ -49,55 +49,8 @@ opensearch_writer_role_name: "logs_writer_role"
 opensearch_reader_role_name: "logs_reader_role"
 opensearch_cluster_admin_role_name: "cluster_admin_role"
 
-opensearch_security_roles:
-  - name: "{{ opensearch_writer_role_name }}"
-    cluster_permissions:
-      - "indices:data/write/bulk"
-    index_permissions:
-      - index_patterns:
-          - "{{ opensearch_logs_data_stream_name }}"
-        allowed_actions:
-          - "indices:admin/auto_configure"
-          - "indices:admin/create"
-          - "indices:admin/mapping/put"
-          - "indices:data/write/index"
-          - "indices:data/write/bulk*"
-    tenant_permissions: []
-
-  - name: "{{ opensearch_reader_role_name }}"
-    cluster_permissions: []
-    index_permissions:
-      - index_patterns:
-          - "logs*"
-        allowed_actions:
-          - "read"
-    tenant_permissions: []
-
-  - name: "{{ opensearch_cluster_admin_role_name }}"
-    cluster_permissions:
-      - "cluster_monitor"
-      - "cluster:admin/settings/update"
-    index_permissions: []
-    tenant_permissions: []
-
-opensearch_security_rolesmapping:
-  - role: "{{ opensearch_writer_role_name }}"
-    users:
-      - "{{ opensearch_writer_username }}"
-    backend_roles: []
-    hosts: []
-  - role: "{{ opensearch_reader_role_name }}"
-    users:
-      - "{{ opensearch_reader_username }}"
-    backend_roles: []
-    hosts: []
-  - role: "{{ opensearch_cluster_admin_role_name }}"
-    users:
-      - "{{ opensearch_cluster_admin_username }}"
-    backend_roles: []
-    hosts: []
-
 opensearch_logs_data_stream_name: "logs"
+opensearch_logs_read_pattern: "logs*"
 opensearch_logs_template_name: "logs-data-stream-template"
 opensearch_logs_index_shards: 1
 opensearch_logs_index_replicas: 0

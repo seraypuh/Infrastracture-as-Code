@@ -23,19 +23,7 @@
     headers:
       Content-Type: "application/json"
     body_format: json
-    body:
-      index_patterns:
-        - "{{ opensearch_logs_data_stream_name }}"
-      data_stream: {}
-      priority: 500
-      template:
-        settings:
-          number_of_shards: "{{ opensearch_logs_index_shards }}"
-          number_of_replicas: "{{ opensearch_logs_index_replicas }}"
-        mappings:
-          properties:
-            "@timestamp":
-              type: "date"
+    body: "{{ lookup('ansible.builtin.template', 'index_template_logs.json.j2') | from_json }}"
     status_code: [200]
   changed_when: logs_template_check.status == 404
   no_log: true

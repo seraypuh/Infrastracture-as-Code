@@ -45,9 +45,9 @@ $ANSIBLE_VAULT;1.1;AES256
 
 ### defaults/
 
-В `defaults/main.yml` остались только имена пользователей, настройки шаблона индекса и описание ролевой модели. Пароли подтягиваются из переменных Vault / extra-vars.
+В `defaults/main.yml` остались только настраиваемые параметры (версии, порты, имена пользователей и ролей, настройки data stream `logs`), без самих JSON-описаний ролей и маппингов -- их вынес в отдельные Jinja2-шаблоны в `templates/`. Пароли подтягиваются из переменных Vault / extra-vars.
 
-#### Выжимка из `defaults/main.yml` (ролевая модель и шаблон):
+#### Выжимка из `defaults/main.yml`:
 
 ```yaml
 opensearch_admin_username: "admin"
@@ -64,52 +64,8 @@ opensearch_writer_role_name: "logs_writer_role"
 opensearch_reader_role_name: "logs_reader_role"
 opensearch_cluster_admin_role_name: "cluster_admin_role"
 
-opensearch_security_roles:
-  - name: "{{ opensearch_writer_role_name }}"
-    cluster_permissions:
-      - "indices:data/write/bulk"
-    index_permissions:
-      - index_patterns:
-          - "{{ opensearch_logs_data_stream_name }}"
-        allowed_actions:
-          - "indices:admin/auto_configure"
-          - "indices:admin/create"
-          - "indices:admin/mapping/put"
-          - "indices:data/write/index"
-          - "indices:data/write/bulk*"
-    tenant_permissions: []
-
-  - name: "{{ opensearch_reader_role_name }}"
-    cluster_permissions: []
-    index_permissions:
-      - index_patterns:
-          - "logs*"
-        allowed_actions:
-          - "read"
-    tenant_permissions: []
-
-  - name: "{{ opensearch_cluster_admin_role_name }}"
-    cluster_permissions:
-      - "cluster_monitor"
-      - "cluster:admin/settings/update"
-    index_permissions: []
-    tenant_permissions: []
-
-opensearch_security_rolesmapping:
-  - role: "{{ opensearch_writer_role_name }}"
-    users: ["{{ opensearch_writer_username }}"]
-    backend_roles: []
-    hosts: []
-  - role: "{{ opensearch_reader_role_name }}"
-    users: ["{{ opensearch_reader_username }}"]
-    backend_roles: []
-    hosts: []
-  - role: "{{ opensearch_cluster_admin_role_name }}"
-    users: ["{{ opensearch_cluster_admin_username }}"]
-    backend_roles: []
-    hosts: []
-
 opensearch_logs_data_stream_name: "logs"
+opensearch_logs_read_pattern: "logs*"
 opensearch_logs_template_name: "logs-data-stream-template"
 opensearch_logs_index_shards: 1
 opensearch_logs_index_replicas: 0
@@ -208,6 +164,40 @@ opensearch.username: "{{ opensearch_dashboards_username }}"
 opensearch.password: "{{ opensearch_dashboards_password }}"
 ```
 
+#### Шаблоны для Security REST API и шаблона индекса (`templates/security/` и `templates/index_template_logs.json.j2`)
+
+Все JSON-описания ролей, `rolesmapping` и шаблона индекса вынесены в отдельные Jinja2-шаблоны и подставляются в `ansible.builtin.uri` через `lookup('ansible.builtin.template', ...) | from_json`:
+- `templates/security/roles/logs_writer_role.json.j2` -- роль записи только в data stream `logs`;
+- `templates/security/roles/logs_reader_role.json.j2` -- роль чтения только индексов `logs*`;
+- `templates/security/roles/cluster_admin_role.json.j2` -- роль администратора кластера без доступа к данным индексов;
+- `templates/security/rolesmapping/logs_writer_role.json.j2`, `logs_reader_role.json.j2`, `cluster_admin_role.json.j2` -- маппинг пользователей на роли;
+- `templates/index_template_logs.json.j2` -- шаблон индекса для data stream `logs`.
+
+Пример шаблона роли записи (`templates/security/roles/logs_writer_role.json.j2`):
+
+```json
+{
+  "cluster_permissions": [
+    "indices:data/write/bulk"
+  ],
+  "index_permissions": [
+    {
+      "index_patterns": [
+        "{{ opensearch_logs_data_stream_name }}"
+      ],
+      "allowed_actions": [
+        "indices:admin/auto_configure",
+        "indices:admin/create",
+        "indices:admin/mapping/put",
+        "indices:data/write/index",
+        "indices:data/write/bulk*"
+      ]
+    }
+  ],
+  "tenant_permissions": []
+}
+```
+
 ### tasks/
 
 В `tasks/main.yml` теперь подключены все этапы роли по порядку:
@@ -241,7 +231,7 @@ opensearch.password: "{{ opensearch_dashboards_password }}"
 2. **`prerequisites.yml`** -- добавлен пакет `openssl`, а задача `Update APT package cache` теперь запускается только когда реально добавился новый репозиторий (`when: opensearch_repo.changed or opensearch_dashboards_repo.changed`). В первой лабе `apt update` давал `changed=1` при каждом повторном запуске, а теперь роль полностью идемпотентна (`changed=0`).
 3. **`tls.yml`** -- генерирует через `openssl` Root CA, сертификат узла (с SAN `DNS:localhost,IP:127.0.0.1`) и админский сертификат. Приватные ключи создаются в формате PKCS#8 (`openssl genpkey`), везде указан `creates:` для идемпотентности и права `0600`/`0644`.
 4. **`opensearch.yml`** -- убран `DISABLE_SECURITY_PLUGIN: "true"`, подключён `tls.yml`. Хэш пароля `admin` генерируется встроенной утилитой `hash.sh` один раз и кэшируется в `/etc/opensearch/certs/.admin_hash` (`0600`), потому что bcrypt каждый раз даёт случайную соль и иначе ломалась бы идемпотентность. Также добавлен systemd drop-in (`Type=simple`, `TimeoutStartSec=300`) и проверка готовности API уже по `https://127.0.0.1:9200/` с авторизацией.
-5. **`index_templates.yml`** -- создаёт шаблон индекса для data stream `logs`:
+5. **`index_templates.yml`** -- создаёт шаблон индекса для data stream `logs` из `templates/index_template_logs.json.j2`:
 
 ```yaml
 - name: Create index template for logs data stream
@@ -255,19 +245,7 @@ opensearch.password: "{{ opensearch_dashboards_password }}"
     headers:
       Content-Type: "application/json"
     body_format: json
-    body:
-      index_patterns:
-        - "{{ opensearch_logs_data_stream_name }}"
-      data_stream: {}
-      priority: 500
-      template:
-        settings:
-          number_of_shards: "{{ opensearch_logs_index_shards }}"
-          number_of_replicas: "{{ opensearch_logs_index_replicas }}"
-        mappings:
-          properties:
-            "@timestamp":
-              type: "date"
+    body: "{{ lookup('ansible.builtin.template', 'index_template_logs.json.j2') | from_json }}"
     status_code: [200]
   changed_when: logs_template_check.status == 404
   no_log: true
@@ -275,7 +253,7 @@ opensearch.password: "{{ opensearch_dashboards_password }}"
 
 Реплик поставлено `0`, потому что на single-node кластере с `1` репликой статус сразу бы упал в `yellow`.
 
-6. **`security_api.yml`** -- создаёт трёх пользователей (`internalusers`), три роли (`roles`) и связывает их через `rolesmapping` по Security REST API. Для идемпотентности стоит `changed_when: result.status == 201` (при создании OpenSearch отдаёт `201`, при повторном запуске `200`).
+6. **`security_api.yml`** -- создаёт трёх пользователей (`internalusers`), три роли (`roles`) и связывает их через `rolesmapping` по Security REST API, рендеря тела запросов из шаблонов в `templates/security/`. Для идемпотентности стоит `changed_when: result.status == 201` (при создании OpenSearch отдаёт `201`, при повторном запуске `200`).
 
 # Проверка на удалённом сервере
 

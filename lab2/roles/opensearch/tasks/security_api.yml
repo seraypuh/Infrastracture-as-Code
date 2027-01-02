@@ -31,14 +31,17 @@
     headers:
       Content-Type: "application/json"
     body_format: json
-    body:
-      cluster_permissions: "{{ item.cluster_permissions | default([]) }}"
-      index_permissions: "{{ item.index_permissions | default([]) }}"
-      tenant_permissions: "{{ item.tenant_permissions | default([]) }}"
+    body: "{{ lookup('ansible.builtin.template', item.template) | from_json }}"
     status_code: [200, 201]
   register: security_roles_result
   changed_when: security_roles_result.status == 201
-  loop: "{{ opensearch_security_roles }}"
+  loop:
+    - name: "{{ opensearch_writer_role_name }}"
+      template: "security/roles/logs_writer_role.json.j2"
+    - name: "{{ opensearch_reader_role_name }}"
+      template: "security/roles/logs_reader_role.json.j2"
+    - name: "{{ opensearch_cluster_admin_role_name }}"
+      template: "security/roles/cluster_admin_role.json.j2"
   no_log: true
 
 - name: Map users to roles via Security REST API
@@ -52,12 +55,15 @@
     headers:
       Content-Type: "application/json"
     body_format: json
-    body:
-      users: "{{ item.users | default([]) }}"
-      backend_roles: "{{ item.backend_roles | default([]) }}"
-      hosts: "{{ item.hosts | default([]) }}"
+    body: "{{ lookup('ansible.builtin.template', item.template) | from_json }}"
     status_code: [200, 201]
   register: security_rolesmapping_result
   changed_when: security_rolesmapping_result.status == 201
-  loop: "{{ opensearch_security_rolesmapping }}"
+  loop:
+    - role: "{{ opensearch_writer_role_name }}"
+      template: "security/rolesmapping/logs_writer_role.json.j2"
+    - role: "{{ opensearch_reader_role_name }}"
+      template: "security/rolesmapping/logs_reader_role.json.j2"
+    - role: "{{ opensearch_cluster_admin_role_name }}"
+      template: "security/rolesmapping/cluster_admin_role.json.j2"
   no_log: true
