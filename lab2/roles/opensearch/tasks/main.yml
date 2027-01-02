@@ -1,0 +1,20 @@
+---
+- name: Validate required variables and secrets
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Prepare system and repositories
+  ansible.builtin.import_tasks: prerequisites.yml
+
+- name: Install and configure OpenSearch
+  ansible.builtin.import_tasks: opensearch.yml
+
+- name: Install and configure OpenSearch Dashboards
+  ansible.builtin.import_tasks: dashboards.yml
+
+# Тут начинается лаба 2
+
+- name: Configure index templates for data streams
+  ansible.builtin.import_tasks: index_templates.yml
+
+- name: Configure OpenSearch security via REST API
+  ansible.builtin.import_tasks: security_api.yml

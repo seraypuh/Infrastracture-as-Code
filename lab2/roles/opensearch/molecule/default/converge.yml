@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    opensearch_admin_password: "{{ lookup('env', 'OPENSEARCH_ADMIN_PASSWORD') }}"
+    opensearch_writer_password: "{{ lookup('env', 'OPENSEARCH_WRITER_PASSWORD') }}"
+    opensearch_reader_password: "{{ lookup('env', 'OPENSEARCH_READER_PASSWORD') }}"
+    opensearch_cluster_admin_password: "{{ lookup('env', 'OPENSEARCH_CLUSTER_ADMIN_PASSWORD') }}"
+  roles:
+    - role: opensearch

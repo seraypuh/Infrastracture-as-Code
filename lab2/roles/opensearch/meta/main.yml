@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: opensearch
+  namespace: seraypuh
+  author: seraypuh
+  description: Ansible role to install and configure OpenSearch 3.8, OpenSearch Dashboards, TLS, and RBAC via Security REST API
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - opensearch
+    - security
+    - logging
+
+dependencies: []

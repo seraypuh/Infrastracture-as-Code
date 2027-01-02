@@ -1,0 +1,8 @@
+server.host: {{ opensearch_dashboards_server_host }}
+server.port: {{ opensearch_dashboards_server_port }}
+
+opensearch.hosts:
+  - "https://{{ opensearch_network_host }}:{{ opensearch_http_port }}"
+opensearch.ssl.verificationMode: none
+opensearch.username: "{{ opensearch_dashboards_username }}"
+opensearch.password: "{{ opensearch_dashboards_password }}"

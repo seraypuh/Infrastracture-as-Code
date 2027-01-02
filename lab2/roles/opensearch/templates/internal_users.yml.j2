@@ -1,0 +1,11 @@
+---
+_meta:
+  type: "internalusers"
+  config_version: 2
+
+admin:
+  hash: "{{ opensearch_admin_password_hash }}"
+  reserved: true
+  backend_roles:
+    - "admin"
+  description: "Built-in OpenSearch admin user"

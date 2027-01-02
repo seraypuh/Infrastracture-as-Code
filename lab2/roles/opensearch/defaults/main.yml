@@ -1,0 +1,56 @@
+---
+opensearch_version: "3.8.0"
+opensearch_dashboards_version: "3.8.0"
+
+opensearch_cluster_name: "ansible-cluster"
+opensearch_node_name: "opensearch-node-1"
+opensearch_network_host: "127.0.0.1"
+opensearch_http_port: 9200
+opensearch_discovery_type: single-node
+
+opensearch_heap_size: "1g"
+
+opensearch_dashboards_server_host: "127.0.0.1"
+opensearch_dashboards_server_port: 5601
+opensearch_dashboards_opensearch_url: "https://127.0.0.1:9200"
+
+opensearch_api_retries: 30
+opensearch_api_delay: 10
+
+opensearch_admin_username: "admin"
+# opensearch_admin_password — задаётся через Ansible Vault или extra-vars (-e)
+
+opensearch_dashboards_username: "{{ opensearch_admin_username }}"
+opensearch_dashboards_password: "{{ opensearch_admin_password }}"
+
+# Имена пользователей для ролевой модели (пароли передаются через Vault или -e):
+# - opensearch_writer_password
+# - opensearch_reader_password
+# - opensearch_cluster_admin_password
+opensearch_writer_username: "logs_writer"
+opensearch_reader_username: "logs_reader"
+opensearch_cluster_admin_username: "cluster_admin"
+
+opensearch_security_users:
+  - username: "{{ opensearch_writer_username }}"
+    password: "{{ opensearch_writer_password }}"
+    backend_roles: []
+    attributes: {}
+  - username: "{{ opensearch_reader_username }}"
+    password: "{{ opensearch_reader_password }}"
+    backend_roles: []
+    attributes: {}
+  - username: "{{ opensearch_cluster_admin_username }}"
+    password: "{{ opensearch_cluster_admin_password }}"
+    backend_roles: []
+    attributes: {}
+
+opensearch_writer_role_name: "logs_writer_role"
+opensearch_reader_role_name: "logs_reader_role"
+opensearch_cluster_admin_role_name: "cluster_admin_role"
+
+opensearch_logs_data_stream_name: "logs"
+opensearch_logs_read_pattern: "logs*"
+opensearch_logs_template_name: "logs-data-stream-template"
+opensearch_logs_index_shards: 1
+opensearch_logs_index_replicas: 0

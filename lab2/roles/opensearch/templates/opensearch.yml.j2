@@ -1,0 +1,30 @@
+cluster.name: {{ opensearch_cluster_name }}
+node.name: {{ opensearch_node_name }}
+
+discovery.type: {{ opensearch_discovery_type }}
+
+network.host: {{ opensearch_network_host }}
+http.port: {{ opensearch_http_port }}
+
+plugins.security.disabled: false
+plugins.security.allow_default_init_securityindex: true
+plugins.security.restapi.roles_enabled:
+  - "all_access"
+  - "security_rest_api_access"
+
+plugins.security.authcz.admin_dn:
+  - '{{ opensearch_admin_dn }}'
+
+plugins.security.nodes_dn:
+  - '{{ opensearch_node_dn }}'
+
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.pemcert_filepath: certs/opensearch.pem
+plugins.security.ssl.http.pemkey_filepath: certs/opensearch.key
+plugins.security.ssl.http.pemtrustedcas_filepath: certs/root-ca.pem
+
+plugins.security.ssl.transport.enabled: true
+plugins.security.ssl.transport.pemcert_filepath: certs/opensearch.pem
+plugins.security.ssl.transport.pemkey_filepath: certs/opensearch.key
+plugins.security.ssl.transport.pemtrustedcas_filepath: certs/root-ca.pem
+plugins.security.ssl.transport.enforce_hostname_verification: false

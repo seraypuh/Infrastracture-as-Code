@@ -1,0 +1,20 @@
+{
+  "cluster_permissions": [
+    "indices:data/write/bulk"
+  ],
+  "index_permissions": [
+    {
+      "index_patterns": [
+        "{{ opensearch_logs_data_stream_name }}"
+      ],
+      "allowed_actions": [
+        "indices:admin/auto_configure",
+        "indices:admin/create",
+        "indices:admin/mapping/put",
+        "indices:data/write/index",
+        "indices:data/write/bulk*"
+      ]
+    }
+  ],
+  "tenant_permissions": []
+}
